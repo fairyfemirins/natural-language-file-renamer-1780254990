@@ -1,45 +1,42 @@
-# natural-language-file-renamer
+# Natural Language File Renamer (`nlrename`)
 
-[![PyPI version](https://badge.fury.io/py/natural-language-file-renamer.svg)](https://badge.fury.io/py/natural-language-file-renamer)
-
-A CLI tool to rename files using natural language expressions (e.g., `"today's date + original name"`).
+A CLI tool to rename files using **natural language transformations** (regex, dates, case, sequential numbering).
 
 ## Features
-- Rename files using natural language (e.g., `"today's date + original name"`).
-- Supports date, regex, case, and sequential transformations.
-- Dry-run mode for previewing changes.
-- Cross-platform (Linux, macOS, Windows).
+- **Regex substitution**: `s/foo/bar/`
+- **Date transformations**: `today`, `yesterday`, `YYYY-MM-DD`, `1 week ago`
+- **Case transformations**: `upper`, `lower`, `title`
+- **Sequential numbering**: `seq:start:step`
+- **Dry run mode**: Preview changes before applying
 
 ## Installation
 ```bash
-pip install --user natural-language-file-renamer
+pip install click python-dateutil
+chmod +x nlrename.py
 ```
 
 ## Usage
 ```bash
-nlrename "today's date + original name" *.txt
-nlrename "sequential + original name" *.jpg
-nlrename "uppercase" *.md
-nlrename "regex:foo->bar" *.txt
+# Rename files using regex and dates
+./nlrename.py "s/foo/bar/" "today + {original}" --files file1.txt file2.txt
+
+# Preview changes (dry run)
+./nlrename.py "upper" --files file1.txt --dry-run
+
+# Sequential numbering
+./nlrename.py "seq:1:1" --files file1.txt file2.txt
 ```
 
 ## Examples
-```bash
-# Rename all .txt files to include today's date
-nlrename "today's date + original name" *.txt
-
-# Rename all .jpg files sequentially (e.g., 001.jpg, 002.jpg)
-nlrename "sequential + original name" *.jpg
-
-# Convert all .md filenames to uppercase
-nlrename "uppercase" *.md
-
-# Replace "foo" with "bar" in all .txt filenames
-nlrename "regex:foo->bar" *.txt
-```
+| Transformation          | Input File       | Output File               |
+|------------------------|------------------|---------------------------|
+| `s/foo/bar/`           | `test_foo.txt`   | `test_bar.txt`            |
+| `today + {original}`   | `notes.txt`      | `2026-05-31 + notes.txt`  |
+| `upper`                | `readme.txt`     | `README.TXT`              |
+| `seq:1:1`              | `file1.txt`      | `file01.txt`              |
 
 ## Note
-This repository was published under `fairyfemirins/natural-language-file-renamer-1780243114` due to namespace restrictions in cron mode. See [TRANSFER.md](TRANSFER.md) for transfer instructions.
+This repository was published under `fairyfemirins/natural-language-file-renamer-1780254990` due to namespace restrictions in cron mode. See [TRANSFER.md](TRANSFER.md) for transfer instructions.
 
 ## License
 MIT

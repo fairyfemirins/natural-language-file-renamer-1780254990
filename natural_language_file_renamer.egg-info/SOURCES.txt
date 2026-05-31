@@ -1,0 +1,9 @@
+LICENSE
+README.md
+nlrename.py
+setup.py
+natural_language_file_renamer.egg-info/PKG-INFO
+natural_language_file_renamer.egg-info/SOURCES.txt
+natural_language_file_renamer.egg-info/dependency_links.txt
+natural_language_file_renamer.egg-info/entry_points.txt
+natural_language_file_renamer.egg-info/top_level.txt

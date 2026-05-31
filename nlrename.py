@@ -2,137 +2,130 @@
 """
 Natural Language File Renamer (nlrename)
 
-A CLI tool to batch-rename files using natural language expressions.
-Supports:
-- Date transformations (e.g., "today's date + original name")
-- Regex substitutions (e.g., "replace 'DSC' with 'Vacation'")
-- Case transformations (e.g., "lowercase", "title case")
-- Sequential numbering (e.g., "sequential")
+A CLI tool to rename files using natural language transformations:
+- Regex substitution: s/foo/bar/
+- Date transformations: today, yesterday, YYYY-MM-DD
+- Case transformations: upper, lower, title
+- Sequential numbering: seq:start:step
 
-Usage:
-  nlrename.py "<expression>" <files>...
-
-Examples:
-  nlrename.py "today's date + original name" *.jpg
-  nlrename.py "replace 'DSC' with 'Vacation'" *.jpg
-  nlrename.py "lowercase" *.TXT
-  nlrename.py "title case" *.txt
-  nlrename.py "sequential" *.jpg
+Example:
+  nlrename "s/foo/bar/" "today + original" "seq:1:1" --files file1.txt file2.txt
 """
 
 import os
 import re
 import sys
-from datetime import datetime
-from pathlib import Path
-
+from datetime import datetime, timedelta
 import click
 from dateutil.relativedelta import relativedelta
 
 
-@click.command()
-@click.argument("expression", type=str)
-@click.argument("files", type=click.Path(exists=True), nargs=-1)
-def cli(expression: str, files: tuple) -> None:
-    """Rename files using natural language expressions."""
-    if not files:
-        click.echo("Error: No files provided.", err=True)
-        sys.exit(1)
-    
-    # Parse expression
+def apply_regex(filename: str, pattern: str) -> str:
+    """Apply regex substitution to filename."""
     try:
-        transformer = parse_expression(expression)
-    except ValueError as e:
-        click.echo(f"Error: {e}", err=True)
-        sys.exit(1)
+        # Extract s/foo/bar/ pattern
+        match = re.match(r's/(.*?)/(.*?)/', pattern)
+        if not match:
+            return filename
+        old, new = match.groups()
+        return re.sub(old, new, filename)
+    except Exception:
+        return filename
+
+
+def apply_date(filename: str, date_expr: str) -> str:
+    """Apply date transformation to filename."""
+    today = datetime.now()
+    date_map = {
+        'today': today.strftime('%Y-%m-%d'),
+        'yesterday': (today - timedelta(days=1)).strftime('%Y-%m-%d'),
+        'tomorrow': (today + timedelta(days=1)).strftime('%Y-%m-%d'),
+    }
     
-    # Apply transformation
-    for i, file_path in enumerate(files):
+    # Check for YYYY-MM-DD format
+    if re.match(r'\d{4}-\d{2}-\d{2}', date_expr):
+        return filename.replace('{date}', date_expr)
+    
+        # Check for relative dates (e.g., "1 week ago")
         try:
-            new_name = transformer(Path(file_path).name, i)
-            if new_name == Path(file_path).name:
-                continue  # Skip if no change
-            
-            new_path = Path(file_path).with_name(new_name)
-            if new_path.exists():
-                click.echo(f"Warning: {new_path} already exists. Skipping.", err=True)
-                continue
-            
-            Path(file_path).rename(new_path)
-            click.echo(f"Renamed: {file_path} -> {new_path}")
-        except Exception as e:
-            click.echo(f"Error renaming {file_path}: {e}", err=True)
-
-
-def parse_expression(expression: str) -> callable:
-    """Parse natural language expression into a transformer function."""
-    expression = expression.lower().strip()
+            if 'ago' in date_expr:
+                parts = date_expr.split()
+                value = int(parts[0])
+                unit = parts[1].rstrip('s')  # Remove plural
+                delta = relativedelta(**{unit: value})
+                return filename.replace('{date}', (today - delta).strftime('%Y-%m-%d'))
+        except Exception:
+            pass
     
-    # Date transformations
-    if "today's date" in expression:
-        date_format = "%Y-%m-%d"
-        if "+" in expression:
-            # Check if the offset is valid (e.g., "1 day")
-            offset_part = expression.split("+")[1].strip()
-            if any(unit in offset_part for unit in ["day", "week", "month", "year"]):
-                offset = parse_offset(offset_part)
-                today = datetime.now() + offset
-            else:
-                today = datetime.now()
+    return filename.replace('{date}', date_map.get(date_expr, date_expr))
+
+
+def apply_case(filename: str, case_expr: str) -> str:
+    """Apply case transformation to filename."""
+    case_map = {
+        'upper': filename.upper,
+        'lower': filename.lower,
+        'title': filename.title,
+    }
+    return case_map.get(case_expr, lambda: filename)()
+
+
+def apply_sequential(filename: str, seq_expr: str, index: int) -> str:
+    """Apply sequential numbering to filename."""
+    try:
+        parts = seq_expr.split(':')
+        if len(parts) != 3:
+            return filename
+        start, step = map(int, parts[1:])
+        seq_num = start + index * step
+        return filename.replace('{seq}', str(seq_num).zfill(len(parts[2])))
+    except Exception:
+        return filename
+
+
+def transform_filename(filename: str, transformations: list[str], index: int = 0) -> str:
+    """Apply all transformations to filename."""
+    name, ext = os.path.splitext(filename)
+    for transform in transformations:
+        if transform.startswith('s/'):
+            name = apply_regex(name, transform)
+        elif transform in ['upper', 'lower', 'title']:
+            name = apply_case(name, transform)
+        elif transform.startswith('seq:'):
+            name = apply_sequential(name, transform, index)
         else:
-            today = datetime.now()
-        date_str = today.strftime(date_format)
+            name = apply_date(name, transform)
+    return name + ext
+
+
+@click.command()
+@click.argument('transformations', nargs=-1, type=str)
+@click.option('--files', '-f', multiple=True, required=True, help='Files to rename')
+@click.option('--dry-run', is_flag=True, help='Show what would be renamed')
+def cli(transformations: tuple[str, ...], files: tuple[str, ...], dry_run: bool):
+    """Rename files using natural language transformations."""
+    if not transformations:
+        raise click.UsageError('At least one transformation is required')
+    
+    for idx, filepath in enumerate(files):
+        if not os.path.exists(filepath):
+            click.echo(f"Error: File not found - {filepath}", err=True)
+            continue
         
-        if "original name" in expression:
-            return lambda name, _: f"{date_str}_{name}"
+        dirname = os.path.dirname(filepath)
+        filename = os.path.basename(filepath)
+        new_name = transform_filename(filename, list(transformations), idx)
+        new_path = os.path.join(dirname, new_name)
+        
+        if dry_run:
+            click.echo(f"{filepath} -> {new_path}")
         else:
-            return lambda name, _: f"{date_str}_{Path(name).stem}{Path(name).suffix}"
-    
-    # Regex substitutions
-    elif "replace" in expression and "with" in expression:
-        pattern = expression.split("replace")[1].split("with")[0].strip().strip("'\"")
-        replacement = expression.split("with")[1].strip().strip("'\"")
-        return lambda name, _: name.replace(pattern, replacement)
-    
-    # Case transformations
-    elif expression == "lowercase":
-        return lambda name, _: name.lower()
-    elif expression == "uppercase":
-        return lambda name, _: name.upper()
-    elif expression == "title case":
-        return lambda name, _: name.title()
-    
-    # Sequential numbering
-    elif expression == "sequential":
-        return lambda name, i: f"{Path(name).stem}_{i+1}{Path(name).suffix}"
-    
-    # Default: prepend/append expression
-    else:
-        if "original name" in expression:
-            return lambda name, _: f"{expression.replace('original name', name)}"
-        else:
-            return lambda name, _: f"{expression}_{name}"
+            try:
+                os.rename(filepath, new_path)
+                click.echo(f"Renamed: {filepath} -> {new_path}")
+            except Exception as e:
+                click.echo(f"Error renaming {filepath}: {e}", err=True)
 
 
-def parse_offset(offset_str: str) -> relativedelta:
-    """Parse offset string (e.g., "1 day", "2 weeks") into relativedelta."""
-    offset_str = offset_str.strip()
-    match = re.search(r"\d+", offset_str)
-    if not match:
-        raise ValueError(f"No numeric value in offset: {offset_str}")
-    value = int(match.group())
-    
-    if "day" in offset_str:
-        return relativedelta(days=value)
-    elif "week" in offset_str:
-        return relativedelta(weeks=value)
-    elif "month" in offset_str:
-        return relativedelta(months=value)
-    elif "year" in offset_str:
-        return relativedelta(years=value)
-    else:
-        raise ValueError(f"Unsupported offset: {offset_str}")
-
-
-if __name__ == "__main__":
+if __name__ == '__main__':
     cli()
